@@ -1,6 +1,6 @@
 from vector import Vector3
 from wavefront import loader
-from render import Scene, SceneObject, Camera, Image, raycasting
+from render import Scene, Camera, Image, raycasting
 from geometry import Sphere, Plan, Triangle, TriangularMesh
 from shading import Material, Light
 import sys
@@ -20,37 +20,36 @@ def save_img(path, img):
 
 img = Image(400, 400)
 camera = Camera(Vector3(0, 0, 2), 90.0)
-cena = Scene()
+cena = Scene(background=[50, 50, 50, 255])
 
-metal = Material(
-    albedo=Vector3(0.8, 0.8, 0.9),
-    ka=0.2, kd=0.4, ks=0.9, ns=64
-)
-snow = Material(
-    albedo=Vector3(0.95, 0.97, 1.0),
-    ka=0.85, kd=0.85, ks=0.15, ns=12
+neutral = Material(
+    albedo=Vector3(0.7, 0.7, 0.7),
+    ka=0.5, kd=0.7, ks=0.3, ns=32
 )
 
-esfera = SceneObject(
-    Sphere("esfera", Vector3(0, 0, -5.0), 1.0),
-    metal
+ambiente = Material(
+    albedo=Vector3(0.7, 0.7, 0.7),
+    ka=1.0, kd=0.0, ks=0.0, ns=32
 )
-plano = SceneObject(
-    Plan("plano", Vector3(0, -1.0, 0), Vector3(0, 1.0, 0)),
-    snow
+difusa = Material(
+    albedo=Vector3(0.7, 0.7, 0.7),
+    ka=0.0, kd=1.0, ks=0.0, ns=32
+)
+especular = Material(
+    albedo=Vector3(0.7, 0.7, 0.7),
+    ka=0.0, kd=0.0, ks=1.0, ns=32
 )
 
 if len(sys.argv) > 1:
     v, vn, fv, fvn = loader(sys.argv[1])
 
-    malha = SceneObject(TriangularMesh("malha", v, vn, fv, fvn), metal)
-    cena.objects.append(malha)
+    malha = TriangularMesh("malha1", v, vn, neutral)
+    nfaces = len(fv)
 
-cena.objects.append(esfera)
-cena.objects.append(plano)
+    for i in range(0, nfaces):
+        cena.objects.append(Triangle(malha, fv[i], fvn[i]))
 
-lampada = Light(position=Vector3(0, 1.0, 5.0), color=Vector3(1.0, 1.0, 1.0))
-
+lampada = Light(position=Vector3(0, 1.0, 3.0), color=Vector3(1.0, 1.0, 1.0))
 cena.lights.append(lampada)
 
 raycasting(img, camera, cena)

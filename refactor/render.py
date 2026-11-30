@@ -1,6 +1,6 @@
 from shading import Material, Light, phong
 from vector import Vector3
-from ray import Ray, Hit
+from ray import Ray
 import math
 
 class Image:
@@ -37,14 +37,6 @@ class Camera:
         self.pos = pos
         self.fov = fov
 
-class SceneObject:
-    def __init__(self, geometry, material):
-        self.geometry = geometry
-        self.material = material
-
-   #def hit(self, ray):
-   #    return self.geometry.hit(ray)
-
 class Scene:
     def __init__(self, background=None, env_light_color=None):
         if background is None:
@@ -79,7 +71,7 @@ def raycasting(img, camera, scene):
             hit_min = None
 
             for obj in scene.objects:
-                hits = obj.geometry.hit(ray)
+                hits = obj.hit(ray)
                 for hit in hits:
                     if hit.t > 1 and hit.t < t:
                         t = hit.t
@@ -90,9 +82,8 @@ def raycasting(img, camera, scene):
                 color_vec = phong(
                     scene.lights, scene.env_light_color,
                     hit_min.point, hit_min.normal, camera.pos,
-                    hit_obj.material
+                    hit_min.material
                 )
-
                 color_vec.clamp(0, 1.0)
 
                 corf = [

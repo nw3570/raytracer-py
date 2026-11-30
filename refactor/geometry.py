@@ -1,68 +1,45 @@
 import numpy as np
 import math
 from vector import Vector3
-from ray import Hit, Ray
+from ray import Ray
+from transforms import tonumpy, tovec3
 
 EPSILON = 1e-8
 
-def tonumpy(p: Vector3, w = 1):
-    return np.array([p.x, p.y, p.z, w])
+class Hit:
+    def __init__(self, t, point, normal, mat):
+        self.t = t
+        self.point = point
+        self.normal = normal
+        self.material = mat
 
-def tovec3(p: np.ndarray):
-    if p[3] != 0:
-        return Vector3(p[0]/p[3], p[1]/p[3], p[2]/p[3])
-    else:
-        return Vector3(p[0], p[1], p[2])
-
-def scale(x, y, z):
-    return np.diag([x, y, z, 1])
-
-def rotz(theta):
-    c = math.cos(theta)
-    s = math.sin(theta)
-    return np.array([
-        [c, -s, 0, 0],
-        [s, c, 0, 0],
-        [0, 0, 1, 0],
-        [0, 0, 0, 1]
-    ])
-
-def rotx(theta):
-    c = math.cos(theta)
-    s = math.sin(theta)
-    return np.array([
-        [1, 0, 0, 0],
-        [0, c, -s, 0],
-        [0, s, c, 0],
-        [0, 0, 0, 1]
-    ])
-
-def roty(theta):
-    c = math.cos(theta)
-    s = math.sin(theta)
-    return np.array([
-        [c, 0, s, 0],
-        [0, 1, 0, 0],
-        [-s, 0, c, 0],
-        [0, 0, 0, 1]
-    ])
-
-def translate(dx, dy, dz):
-    return np.array([
-        [1, 0, 0, dx],
-        [0, 1, 0, dy],
-        [0, 0, 1, dz],
-        [0, 0, 0, 1]
-    ])
+class BoundingBox:
+    def __init__(self, min, max):
+        self.min = min
+        self.max = max
 
 class Triangle:
-    def __init__(self, mesh, face_idx):
-        self._mesh = mesh
-        self._face_idx = face_idx
-        self.material = self._mesh.material
+    def __init__(self, mesh, face_vertices, face_normals):
+        self.mesh = mesh
+        self.face_vertices = face_vertices
+        self.face_normals = face_normals
+
+    def _mesh_vertices(self):
+        v0 = self.mesh.vertices[self.face_vertices[0]]
+        v1 = self.mesh.vertices[self.face_vertices[1]]
+        v2 = self.mesh.vertices[self.face_vertices[2]]
+
+        return v0, v1, v2
+
+    def _mesh_normals(self):
+        n0 = self.mesh.normals[self.face_normals[0]]
+        n1 = self.mesh.normals[self.face_normals[1]]
+        n2 = self.mesh.normals[self.face_normals[2]]
+
+        return n0, n1, n2
 
     def _moller_trumbore(self, ray):
-        a, b, c = self._mesh.vertices[self._face_idx]
+        a, b, c = self._mesh_vertices()
 
         edge1 = b - a
         edge2 = c - a
@@ -90,7 +67,7 @@ class Triangle:
         return u, v, t
 
     def centroid(self):
-        v0, v1, v2 = self._mesh.vertices[self._face_idx]
+        v0, v1, v2 = self._mesh_vertices()
         return (v0 + v1 + v2) / 3.0
 
     def hit(self, ray):
@@ -102,10 +79,10 @@ class Triangle:
         u, v, t = res
         w = 1.0 - u - v
 
-        n0, n1, n2 = self._mesh.normals[self._face_idx]
+        n0, n1, n2 = self._mesh_normals()
         normal = (u * n1 + v * n2 + w * n0).normalized()
 
-        return [Hit(t, ray.at(t), normal)]
+        return [Hit(t, ray.at(t), normal, self.mesh.material)]
 
 class TriangularMesh:
     def __init__(self, name, vertices, normals, mat):
@@ -115,10 +92,10 @@ class TriangularMesh:
         self.material = mat
 
 class Sphere:
-    def __init__(self, name, pos, r):
+    def __init__(self, name, pos, r, mat):
         self.r = r
         self.name = name
-        #self.material = mat
+        self.material = mat
  
         self.model = np.eye(4)
         self.model[0, 3] = pos.x
@@ -150,7 +127,7 @@ class Sphere:
             n_local = (p_local - C).normalized()
             p_world = tovec3(self.model @ tonumpy(p_local))
             n_world = tovec3(normal_matrix @ tonumpy(n_local, 0)).normalized()
-            return Hit(t, p_world, n_world)
+            return Hit(t, p_world, n_world, self.material)
         eps = 1.0e-9
         if delta < -eps:
             return []
@@ -170,10 +147,10 @@ class Sphere:
             return [to_world(t1), to_world(t2)]
 
 class Plan:
-    def __init__(self, name, point, normal):
+    def __init__(self, name, point, normal, mat):
         self.normal = normal
         self.point = point
-        #self.material = mat
+        self.material = mat
         self.name = name
 
     def hit(self, ray):
@@ -182,6 +159,6 @@ class Plan:
             t = (self.point - ray.origin).dot(self.normal)/d
             p = ray.origin + t * ray.direction
             #print(" ray  = " , ray.origin)
-            return [Hit(t, p, self.normal)]
+            return [Hit(t, p, self.normal, material)]
         else:
             return []

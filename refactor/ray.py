@@ -1,11 +1,5 @@
 from vector import Vector3
 
-class Hit:
-    def __init__(self, t, point, normal):
-        self.t = t
-        self.point = point
-        self.normal = normal
-
 class Ray:
     def __init__(self, origin, direction):
         self.origin = origin
