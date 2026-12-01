@@ -14,9 +14,85 @@ class Hit:
         self.material = mat
 
 class BoundingBox:
-    def __init__(self, min, max):
-        self.min = min
-        self.max = max
+    def __init__(self, low, high):
+        self.low = low
+        self.high = high
+
+    def intersect(self, ray, t_min=0.0, t_max=float('inf')):
+        for k in range(3):
+            if abs(ray.direction[k]) < EPSILON:
+                if ray.origin[k] < self.low[k] or ray.origin[k] > self.high[k]:
+                    return None
+
+                continue
+            
+            t1 = (self.low[k] - ray.origin[k]) / ray.direction[k]
+            t2 = (self.high[k] - ray.origin[k]) / ray.direction[k]
+
+            if t1 > t2:
+                t1, t2 = t2, t1
+
+            t_min = max(t_min, t1)
+            t_max = min(t_max, t2)
+
+            if t_min > t_max:
+                return None
+
+        return t_min, t_max
+
+
+    def union(self, other):
+        low = Vector3(
+            min(self.low.x, other.low.x),
+            min(self.low.y, other.low.y),
+            min(self.low.z, other.low.z)
+        )
+        high = Vector3(
+            max(self.high.x, other.high.x),
+            max(self.high.y, other.high.y),
+            max(self.high.z, other.high.z)
+        )
+
+        return BoundingBox(low, high)
+
+    def overlaps(self, other):
+        return (
+            self.low.x <= other.high.x and self.high.x >= other.low.x
+            and self.low.y <= other.high.y and self.high.y >= other.low.y
+            and self.low.z <= other.high.z and self.high.z >= other.low.z
+        )
+
+    def octants(self):
+        mid = (self.low + self.high) * 0.5
+        boxes = []
+
+        for i in range(8):
+            low = Vector3(
+                mid.x if i & 1 else self.low.x,
+                mid.y if i & 2 else self.low.y,
+                mid.z if i & 4 else self.low.z
+            )
+            high = Vector3(
+                self.high.x if i & 1 else mid.x,
+                self.high.y if i & 2 else mid.y,
+                self.high.z if i & 4 else mid.z
+            )
+
+            boxes.append(BoundingBox(low, high))
+
+        return boxes
+
+    def cube(self):
+        center = (self.low + self.high) / 2
+
+        size = self.high - self.low
+        half = max(size.x, size.y, size.z) / 2
+        half_vec = Vector3(half, half, half)
+
+        return BoundingBox(
+            center - half_vec,
+            center + half_vec
+        )
 
 class Triangle:
     def __init__(self, mesh, face_vertices, face_normals):
@@ -39,10 +115,10 @@ class Triangle:
         return n0, n1, n2
 
     def _moller_trumbore(self, ray):
-        a, b, c = self._mesh_vertices()
+        v0, v1, v2 = self._mesh_vertices()
 
-        edge1 = b - a
-        edge2 = c - a
+        edge1 = v1 - v0
+        edge2 = v2 - v0
 
         p = ray.direction.cross(edge2)
         det = p.dot(edge1)
@@ -51,7 +127,7 @@ class Triangle:
             return None
 
         inv_det = 1.0 / det
-        s = ray.origin - a
+        s = ray.origin - v0
         u = inv_det * p.dot(s)
 
         if u < -EPSILON or u > 1.0 + EPSILON:
@@ -65,6 +141,9 @@ class Triangle:
 
         t = inv_det * edge2.dot(q)
         return u, v, t
+
+    def world_bounds(self):
+        pass
 
     def centroid(self):
         v0, v1, v2 = self._mesh_vertices()
@@ -104,6 +183,12 @@ class Sphere:
 
     def pos(self):
         return Vector3(self.model[0, 3], self.model[1, 3], self.model[2, 3])
+
+    def world_bounds(self):
+        pass
+
+    def centroid(self):
+        return self.pos()
 
     def hit(self, ray):
         invmodel = np.linalg.inv(self.model)
