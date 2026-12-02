@@ -1,6 +1,7 @@
 from shading import Material, Light, phong
 from vector import Vector3
-from ray import Ray, Hit
+from ray import Ray
+from bvh import BVH
 import math
 
 class Image:
@@ -37,14 +38,6 @@ class Camera:
         self.pos = pos
         self.fov = fov
 
-class SceneObject:
-    def __init__(self, geometry, material):
-        self.geometry = geometry
-        self.material = material
-
-   #def hit(self, ray):
-   #    return self.geometry.hit(ray)
-
 class Scene:
     def __init__(self, background=None, env_light_color=None):
         if background is None:
@@ -60,8 +53,7 @@ class Scene:
         self.objects = []
         self.lights = []
 
-
-def raycasting(img, camera, scene):
+def raycasting(img, camera, scene, accel):
     h = math.tan( (camera.fov/2) * math.pi/180.0 )
     w = (img.W/img.H) * h
 
@@ -74,25 +66,21 @@ def raycasting(img, camera, scene):
             #print("x, y = ", xndc, " : ", yndc) 
             ray = Ray(camera.pos,  raydir)
             
-            t = float("inf")
-            hit_obj = None
-            hit_min = None
-
-            for obj in scene.objects:
-                hits = obj.geometry.hit(ray)
-                for hit in hits:
-                    if hit.t > 1 and hit.t < t:
-                        t = hit.t
-                        hit_obj = obj
-                        hit_min = hit
+            #hit_min = None
+            #for obj in scene.objects:
+            #    hits = obj.hit(ray)
+            #    for hit in hits:
+            #        if hit_min is None or (hit.t > 1 and hit.t < hit_min.t):
+            #            hit_min = hit
             
-            if hit_obj is not None:
+            hit_min = accel.closest_hit(ray)
+
+            if hit_min is not None:
                 color_vec = phong(
                     scene.lights, scene.env_light_color,
                     hit_min.point, hit_min.normal, camera.pos,
-                    hit_obj.material
+                    hit_min.material
                 )
-
                 color_vec.clamp(0, 1.0)
 
                 corf = [
