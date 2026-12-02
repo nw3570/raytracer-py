@@ -3,7 +3,9 @@ from wavefront import loader
 from render import Scene, Camera, Image, raycasting
 from geometry import Sphere, Plan, Triangle, TriangularMesh
 from shading import Material, Light
+from bvh import BVH
 import sys
+import time
 
 def save_img(path, img):
     with open(path, "w+") as f:
@@ -48,9 +50,44 @@ if len(sys.argv) > 1:
 
     for i in range(0, nfaces):
         cena.objects.append(Triangle(malha, fv[i], fvn[i]))
+else:
+    #cena.objects = [
+    #    Sphere("f1", Vector3(-10.0, 0.0, 0.0), 1.0, neutral),
+    #    Sphere("f2", Vector3(8.0, 5.0, -3.0), 0.8, neutral),
+    #    Sphere("f3", Vector3(0.0, -12.0, 4.0), 1.5, neutral),
+    #    Sphere("f4", Vector3(15.0, -8.0, 2.0), 0.7, neutral),
+    #    Sphere("f5", Vector3(-6.0, 10.0, -5.0), 1.2, neutral),
+    #    Sphere("f6", Vector3(3.0, 4.0, 14.0), 0.6, neutral),
+    #]
+
+    cena.objects = [
+        Sphere("c1", Vector3(0.0, 0.0, 0.0), 1.0, neutral),
+        Sphere("c2", Vector3(1.5, 0.2, 0.0), 0.8, neutral),
+        Sphere("c3", Vector3(-1.2, 0.5, 0.3), 0.7, neutral),
+        Sphere("c4", Vector3(0.3, 1.6, 0.2), 0.9, neutral),
+        Sphere("c5", Vector3(-0.5, -1.4, 0.0), 0.6, neutral),
+        Sphere("c6", Vector3(1.0, -1.2, 0.5), 0.5, neutral),
+    ]
 
 lampada = Light(position=Vector3(0, 1.0, 3.0), color=Vector3(1.0, 1.0, 1.0))
 cena.lights.append(lampada)
 
-raycasting(img, camera, cena)
+def print_tree(node, depth=0):
+    prefix = "  " * depth
+
+    if node.is_leaf():
+        print(f"{prefix}Leaf: first={node.first}, count={node.count}")
+    else:
+        print(f"{prefix}Internal")
+        print_tree(node.left, depth + 1)
+        print_tree(node.right, depth + 1)
+
+bvh = BVH(cena.objects)
+print_tree(bvh.root)
+start = time.perf_counter()
+raycasting(img, camera, cena, bvh)
+end = time.perf_counter()
+
+print(f"box tests: {bvh.b}, primitive tests: {bvh.n}")
+print(f"Tempo: {end - start} segundos")
 save_img("output.ppm", img)

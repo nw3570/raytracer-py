@@ -1,4 +1,5 @@
 from vector import Vector3
+import numpy as np
 
 def tonumpy(p: Vector3, w = 1):
     return np.array([p.x, p.y, p.z, w])

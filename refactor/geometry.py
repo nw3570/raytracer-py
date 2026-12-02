@@ -17,26 +17,58 @@ class BoundingBox:
     def __init__(self, low, high):
         self.low = low
         self.high = high
+   
+    @staticmethod
+    def from_points(points):
+        if not points:
+            return None
 
-    def intersect(self, ray, t_min=0.0, t_max=float('inf')):
-        for k in range(3):
-            if abs(ray.direction[k]) < EPSILON:
-                if ray.origin[k] < self.low[k] or ray.origin[k] > self.high[k]:
-                    return None
+        first = points[0]
+        low = Vector3(first.x, first.y, first.z)
+        high = Vector3(first.x, first.y, first.z)
 
-                continue
-            
-            t1 = (self.low[k] - ray.origin[k]) / ray.direction[k]
-            t2 = (self.high[k] - ray.origin[k]) / ray.direction[k]
+        for p in points[1:]:
+            if p.x < low.x:
+                low.x = p.x
+            elif p.x > high.x:
+                high.x = p.x
 
-            if t1 > t2:
-                t1, t2 = t2, t1
+            if p.y < low.y:
+                low.y = p.y
+            elif p.y > high.y:
+                high.y = p.y
 
-            t_min = max(t_min, t1)
-            t_max = min(t_max, t2)
+            if p.z < low.z:
+                low.z = p.z
+            elif p.z > high.z:
+                high.z = p.z
 
-            if t_min > t_max:
-                return None
+        return BoundingBox(low, high)
+
+    def intersect_fast(self, ray, t_min=0.0, t_max=float('inf')):
+        o, inv = ray.origin, ray.invdir
+        lo, hi = self.low, self.high
+    
+        t1 = (lo.x - o.x) * inv.x
+        t2 = (hi.x - o.x) * inv.x
+        if t1 > t2: t1, t2 = t2, t1
+        if t1 > t_min: t_min = t1
+        if t2 < t_max: t_max = t2
+    
+        t1 = (lo.y - o.y) * inv.y
+        t2 = (hi.y - o.y) * inv.y
+        if t1 > t2: t1, t2 = t2, t1
+        if t1 > t_min: t_min = t1
+        if t2 < t_max: t_max = t2
+    
+        t1 = (lo.z - o.z) * inv.z
+        t2 = (hi.z - o.z) * inv.z
+        if t1 > t2: t1, t2 = t2, t1
+        if t1 > t_min: t_min = t1
+        if t2 < t_max: t_max = t2
+    
+        if t_min > t_max:
+            return None
 
         return t_min, t_max
 
@@ -143,7 +175,7 @@ class Triangle:
         return u, v, t
 
     def world_bounds(self):
-        pass
+        return BoundingBox.from_points(self._mesh_vertices())
 
     def centroid(self):
         v0, v1, v2 = self._mesh_vertices()
@@ -180,54 +212,65 @@ class Sphere:
         self.model[0, 3] = pos.x
         self.model[1, 3] = pos.y
         self.model[2, 3] = pos.z
+        self.invmodel = np.linalg.inv(self.model)
+        self.normal_matrix = self.invmodel.T
+
+    def set_model(self, new_model):
+        self.model = new_model
+        self.invmodel = np.linalg.inv(new_model)
+        self.normal_matrix = self.invmodel.T
 
     def pos(self):
         return Vector3(self.model[0, 3], self.model[1, 3], self.model[2, 3])
 
     def world_bounds(self):
-        pass
+        points = []
+
+        for i in range(0, 8):
+            local_point = Vector3(
+                self.r if i & 1 else -self.r,
+                self.r if i & 2 else -self.r,
+                self.r if i & 4 else -self.r
+            )
+
+            world_point = tovec3(self.model @ tonumpy(local_point))
+            points.append(world_point)
+        
+        return BoundingBox.from_points(points)
 
     def centroid(self):
         return self.pos()
 
     def hit(self, ray):
-        invmodel = np.linalg.inv(self.model)
-
         O = ray.origin
-        O = invmodel @ tonumpy(O)
+        O = self.invmodel @ tonumpy(O)
         O = tovec3(O)
         
-        D = invmodel @ tonumpy(ray.direction, 0)
+        D = self.invmodel @ tonumpy(ray.direction, 0)
         D = tovec3(D)
         
-        C = Vector3(0, 0, 0)
         a = D.dot(D)
-        b = (D*2).dot(O - C)
-        c = (O-C).dot(O - C) - self.r**2
+        b = (D*2).dot(O)
+        c = (O).dot(O) - self.r * self.r
         delta = (b**2) - 4 * a * c
     
-        normal_matrix = invmodel.T
         def to_world(t):
             p_local = O + t * D
-            n_local = (p_local - C).normalized()
+            n_local = (p_local).normalized()
             p_world = tovec3(self.model @ tonumpy(p_local))
-            n_world = tovec3(normal_matrix @ tonumpy(n_local, 0)).normalized()
+            n_world = tovec3(self.normal_matrix @ tonumpy(n_local, 0)).normalized()
             return Hit(t, p_world, n_world, self.material)
-        eps = 1.0e-9
-        if delta < -eps:
+
+        if delta < -EPSILON:
             return []
-        elif abs(delta) < eps:
+        elif abs(delta) < EPSILON:
             t = -b/(2*a)
-            p = O + t * D
-            n = (p - C).normalized()
+
             return [to_world(t)]
         else:
-            t1 = (-b + math.sqrt(delta))/(2*a)
-            t2 = (-b - math.sqrt(delta))/(2*a)
-            p1 = O + t1 * D
-            n1 = (p1 - C).normalized()
-            p2 = O + t2 * D
-            n2 = (p2 - C).normalized()
+            sqrt_delta = math.sqrt(delta)
+            t1 = (-b + sqrt_delta)/(2*a)
+            t2 = (-b - sqrt_delta)/(2*a)
     
             return [to_world(t1), to_world(t2)]
 
