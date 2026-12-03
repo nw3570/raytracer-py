@@ -36,7 +36,7 @@ class Light:
 
 
     def blinn_phong_specular(self, light_dir, normal, view_dir, ks, ns):
-        halfway = (light_dir + normal).normalized()
+        halfway = (light_dir + view_dir).normalized()
         hn = halfway.dot(normal)
 
         if hn <= 0.0:

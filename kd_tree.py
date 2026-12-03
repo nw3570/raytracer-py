@@ -1,3 +1,5 @@
+from geometry import BoundingBox, EPSILON
+
 MAX_DEPTH = 10
 MAX_TRI = 2
 
@@ -13,14 +15,11 @@ class Node:
         return not self.left and not self.right
 
 class KDTree:
-    def __init__(self, scene):
-        box = scene[0].world_bounds()
-        for obj in scene[1:]:
-            box = box.union(obj.world_bounds())
-
+    def __init__(self, objects, boxes):
+        box = BoundingBox.union_all(boxes)
         self.bmin = box.low
         self.bmax = box.high
-        self.root = self.build_tree(scene)
+        self.root = self.build_tree(objects)
 
     def build_tree(self, scene, depth=0, k=3):
         # Caso base 1:
@@ -57,17 +56,17 @@ class KDTree:
             right=self.build_tree(right, depth=depth+1)
         )
 
-    # Verifica se a caixa da cena é atingida
-    def _hit_box(self, ray, bmin, bmax):
-        t_in = 0.0
-        t_out = float('inf')
+    # Verifica se a caixa da cena é atingida e devolve o intervalo do raio dentro dela
+    def _hit_box(self, ray, bmin, bmax, t_min, t_max):
+        t_in = t_min
+        t_out = t_max
 
         for axis in range(3):
             o = ray.origin[axis]
             d = ray.direction[axis]
             if d == 0: # se a direcao e zero, so a origem importa
                 if o < bmin[axis] or o > bmax[axis]:
-                    return False
+                    return None
             else:
                 t1 = (bmin[axis] - o) / d
                 t2 = (bmax[axis] - o) / d
@@ -78,36 +77,51 @@ class KDTree:
                 if t2 < t_out:
                     t_out = t2
                 if t_in > t_out:
-                    return False
-        return True
+                    return None
+        return t_in, t_out
 
-    def _search_tree(self, node, ray, best):
+    # t0, t1: trecho do raio que está dentro da célula deste nó
+    def _search_tree(self, node, ray, t_min, best, t0, t1):
         if node.is_leaf():
             for obj in node.scene:
                 for hit in obj.hit(ray):
-                    if hit.t > 0 and (best[0] is None or hit.t < best[0].t):
-                        best[0] = hit
+                    if t_min < hit.t < best[1]:
+                        best[0], best[1] = hit, hit.t
             return
 
         o = ray.origin[node.axis]
         d = ray.direction[node.axis]
-        if o < node.cut:
+
+        # Se a origem está exatamente no plano, desempata pela direção do raio
+        if o < node.cut or (o == node.cut and d > 0):
             near, far = node.left, node.right
         else:
             near, far = node.right, node.left
 
-        self._search_tree(near, ray, best)
-
-        if d == 0:
+        if d == 0: # paralelo ao plano: nunca cruza para o outro lado
+            self._search_tree(near, ray, t_min, best, t0, t1)
             return
 
-        t = (node.cut - o) / d
-        # Verifica se o raio cruza pro outro lado
-        if t >= 0 and (best[0] is None or t < best[0].t):
-            self._search_tree(far, ray, best)
+        t = (node.cut - o) / d # instante em que o raio cruza o plano
 
-    def closest_hit(self, ray):
-        best = [None]
-        if self._hit_box(ray, self.bmin, self.bmax):
-            self._search_tree(self.root, ray, best)
+        if t < 0 or t > t1:
+            # Não cruza o plano dentro da célula: só o lado perto
+            self._search_tree(near, ray, t_min, best, t0, t1)
+        elif t < t0:
+            # Já entra na célula do outro lado do plano: só o lado longe
+            self._search_tree(far, ray, t_min, best, t0, t1)
+        else:
+            # Cruza dentro da célula: perto primeiro, em [t0, t]
+            self._search_tree(near, ray, t_min, best, t0, t)
+
+            # Parada antecipada: se já achou um acerto antes do plano,
+            # nada do lado longe pode ser mais próximo
+            if t < best[1]:
+                self._search_tree(far, ray, t_min, best, t, t1)
+
+    def closest_hit(self, ray, t_min=EPSILON, t_max=float("inf")):
+        best = [None, t_max]
+        interval = self._hit_box(ray, self.bmin, self.bmax, t_min, t_max)
+        if interval is not None:
+            self._search_tree(self.root, ray, t_min, best, interval[0], interval[1])
         return best[0]

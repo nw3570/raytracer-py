@@ -31,9 +31,10 @@ class Vector3:
     def __getitem__(self, i):
         if i == 0: return self.x
         if i == 1: return self.y
-        if i == 2: return self.x
+        if i == 2: return self.z
 
-        return None
+        raise IndexError("Vector3 index out of range")
+        
     # ---------- soma, subtração e negação ----------
 
     def __add__(self, other):
