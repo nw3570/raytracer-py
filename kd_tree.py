@@ -14,13 +14,13 @@ class Node:
 
 class KDTree:
     def __init__(self, scene):
-        box = scene.objects[0].world_bounds()
-        for obj in scene.objects[1:]:
+        box = scene[0].world_bounds()
+        for obj in scene[1:]:
             box = box.union(obj.world_bounds())
 
         self.bmin = box.low
         self.bmax = box.high
-        self.root = self.build_tree(scene.objects)
+        self.root = self.build_tree(scene)
 
     def build_tree(self, scene, depth=0, k=3):
         # Caso base 1:
