@@ -74,6 +74,7 @@ def raycasting(img, camera, scene, accel):
             #            hit_min = hit
             
             hit_min = accel.closest_hit(ray)
+            #_, hit_min = accel.closest_hit(ray)
 
             if hit_min is not None:
                 color_vec = phong(

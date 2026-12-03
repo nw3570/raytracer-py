@@ -4,6 +4,9 @@ from render import Scene, Camera, Image, raycasting
 from geometry import Sphere, Plan, Triangle, TriangularMesh
 from shading import Material, Light
 from bvh import BVH
+from kd_tree import KDTree
+from octree import Octree
+from ugrid import UniformGrid
 import sys
 import time
 
@@ -72,22 +75,14 @@ else:
 lampada = Light(position=Vector3(0, 1.0, 3.0), color=Vector3(1.0, 1.0, 1.0))
 cena.lights.append(lampada)
 
-def print_tree(node, depth=0):
-    prefix = "  " * depth
-
-    if node.is_leaf():
-        print(f"{prefix}Leaf: first={node.first}, count={node.count}")
-    else:
-        print(f"{prefix}Internal")
-        print_tree(node.left, depth + 1)
-        print_tree(node.right, depth + 1)
-
 bvh = BVH(cena.objects)
-print_tree(bvh.root)
+#grid = UniformGrid(cena.objects)
+#oct = Octree(cena.objects)
+
 start = time.perf_counter()
 raycasting(img, camera, cena, bvh)
 end = time.perf_counter()
 
-print(f"box tests: {bvh.b}, primitive tests: {bvh.n}")
+#print(f"box tests: {bvh.b}, primitive tests: {bvh.n}")
 print(f"Tempo: {end - start} segundos")
 save_img("output.ppm", img)

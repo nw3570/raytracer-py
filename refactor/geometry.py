@@ -73,6 +73,17 @@ class BoundingBox:
         return t_min, t_max
 
 
+    @staticmethod
+    def union_all(boxes):
+        result = None
+        for box in boxes:
+            result = box if result is None else result.union(box)
+        return result
+
+    def expanded(self, eps):
+        pad = Vector3(eps, eps, eps)
+        return BoundingBox(self.low - pad, self.high + pad)
+
     def union(self, other):
         low = Vector3(
             min(self.low.x, other.low.x),
@@ -188,10 +199,15 @@ class Triangle:
             return []
         
         u, v, t = res
-        w = 1.0 - u - v
 
-        n0, n1, n2 = self._mesh_normals()
-        normal = (u * n1 + v * n2 + w * n0).normalized()
+        if self.face_normals and self.mesh.normals:
+            w = 1.0 - u - v
+            n0, n1, n2 = self._mesh_normals()
+            normal = (u * n1 + v * n2 + w * n0).normalized()
+        else:
+            # malha sem normais por vértice: usa a normal da face
+            v0, v1, v2 = self._mesh_vertices()
+            normal = (v1 - v0).cross(v2 - v0).normalized()
 
         return [Hit(t, ray.at(t), normal, self.mesh.material)]
 
@@ -281,12 +297,15 @@ class Plan:
         self.material = mat
         self.name = name
 
+    def world_bounds(self):
+        return None
+
     def hit(self, ray):
         d = ray.direction.dot(self.normal)
         if abs(d) > 0.0001: 
             t = (self.point - ray.origin).dot(self.normal)/d
             p = ray.origin + t * ray.direction
             #print(" ray  = " , ray.origin)
-            return [Hit(t, p, self.normal, material)]
+            return [Hit(t, p, self.normal, self.material)]
         else:
             return []
