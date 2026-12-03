@@ -20,25 +20,19 @@ testado em todo raio. Malhas entram como Triangle (um por face), exatamente
 como o raytracer.py já monta a cena.
 """
 
-from geometry import BoundingBox
+from geometry import BoundingBox, EPSILON
 
 INF = float("inf")
 
 MAX_DEPTH = 8
 MAX_OBJECTS = 4
 
-# Folga nas caixas: triângulos planos (espessura 0) e a tolerância EPSILON
-# do Möller-Trumbore exigem que a caixa não seja degenerada.
-PAD = 1e-6
-
-
 class _Item:
-    """Elemento guardado nas folhas: geometria + dono + caixa."""
+    """Elemento guardado nas folhas: geometria+ caixa."""
 
-    __slots__ = ("owner", "geometry", "box", "mark")
+    __slots__ = ("geometry", "box", "mark")
 
-    def __init__(self, owner, geometry, box):
-        self.owner = owner
+    def __init__(self, geometry, box):
         self.geometry = geometry
         self.box = box
         self.mark = -1  # "mailbox": último raio que já testou este item
@@ -58,7 +52,7 @@ class _Node:
 # ---------------------------------------------------------------------------
 
 class Octree:
-    def __init__(self, objects, max_depth=MAX_DEPTH, max_objects=MAX_OBJECTS):
+    def __init__(self, objects, boxes, max_depth=MAX_DEPTH, max_objects=MAX_OBJECTS):
         """
         objects      : SceneObjects (com .geometry) ou geometrias soltas
         max_depth    : profundidade máxima da árvore
@@ -67,18 +61,12 @@ class Octree:
         """
         self.max_depth = max_depth
         self.max_objects = max_objects
-        self.unbounded = []
         self._query = 0
 
-        items = []
-        for obj in objects:
-            geometry = getattr(obj, "geometry", obj)
-
-            box = geometry.world_bounds()
-            if box is None:
-                self.unbounded.append(_Item(obj, geometry, None))
-            else:
-                items.append(_Item(obj, geometry, box.expanded(PAD)))
+        items = [
+            _Item(obj, box)
+            for obj, box in zip(objects, boxes)
+        ]
 
         self.root = None
         if items:
@@ -114,30 +102,26 @@ class Octree:
 
     # ---------- consulta ----------
 
-    def closest_hit(self, ray, t_min=1.0, t_max=INF):
+    def closest_hit(self, ray, t_min=EPSILON, t_max=INF):
         """Interseção mais próxima com t_min < t < t_max.
 
-        t_min = 1.0 reproduz o filtro `hit.t > 1` do raycasting atual.
         Devolve (objeto, Hit), ou (None, None) se o raio não acertar nada.
         Não é thread-safe (usa um contador interno por consulta).
         """
-        self._query += 1
-        state = [t_max, None, None]  # melhor t, dono, hit
 
-        for it in self.unbounded:
-            self._test(it, ray, t_min, state)
+        self._query += 1
+        state = [t_max, None]  # melhor t, hit
 
         if self.root is not None:
             self._visit(self.root, ray, t_min, state)
 
-        return state[1], state[2]
+        return state[1]
 
     def _test(self, item, ray, t_min, state):
         for hit in item.geometry.hit(ray):
             if t_min < hit.t < state[0]:
                 state[0] = hit.t
-                state[1] = item.owner
-                state[2] = hit
+                state[1] = hit
 
     def _visit(self, node, ray, t_min, state):
         if node.children is None:
@@ -168,8 +152,8 @@ class Octree:
 
     def stats(self):
         """Contagens úteis para ajustar max_depth / max_objects."""
-        info = {"nodes": 0, "leaves": 0, "max_depth": 0,
-                "item_refs": 0, "unbounded": len(self.unbounded)}
+        info = {"nodes": 0, "leaves": 0,
+                "max_depth": 0, "item_refs": 0}
 
         def walk(node, depth):
             info["nodes"] += 1

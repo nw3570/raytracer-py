@@ -1,8 +1,14 @@
-from shading import Material, Light, phong
+from shading import phong
 from vector import Vector3
 from ray import Ray
+from geometry import EPSILON
 from bvh import BVH
+from ugrid import UniformGrid
+from kd_tree import KDTree
+from octree import Octree
 import math
+
+BOX_PADDING = 1e-6
 
 class Image:
     def __init__(self, W, H, background=None):
@@ -50,10 +56,89 @@ class Scene:
         else:
             self.env_light_color = env_light_color
 
-        self.objects = []
         self.lights = []
 
-def raycasting(img, camera, scene, accel):
+        self._unbounded_obj = []
+        self._bounded_obj = []
+        self._bounded_boxes = []
+
+        self.accel = None
+
+    def add_object(self, obj):
+        box = obj.world_bounds()
+
+        if box is None:
+            self._unbounded_obj.append(obj)
+            return
+
+        self._bounded_obj.append(obj)
+        self._bounded_boxes.append(box.expanded(BOX_PADDING))
+
+    def setup_ugrid(self):
+        if not self._bounded_obj:
+            return
+
+        self.accel = UniformGrid(
+            list(self._bounded_obj),
+            list(self._bounded_boxes)
+        )
+
+    def setup_octree(self):
+        if not self._bounded_obj:
+            return
+
+        self.accel = Octree(
+            list(self._bounded_obj),
+            list(self._bounded_boxes)
+        )
+
+    def setup_kd(self):
+        if not self._bounded_obj:
+            return
+
+        self.accel = KDTree(
+            list(self._bounded_obj),
+            list(self._bounded_boxes)
+        )
+
+    def setup_bvh(self):
+        if not self._bounded_obj:
+            return
+
+        self.accel = BVH(
+            list(self._bounded_obj),
+            list(self._bounded_boxes)
+        )
+
+    def closest_hit(self, ray):
+        hit_min = None
+        t_max = float("inf")
+
+        for obj in self._unbounded_obj:
+            hits = obj.hit(ray)
+
+            for hit in hits:
+                if hit.t > EPSILON and hit.t < t_max:
+                    hit_min = hit
+                    t_max = hit.t
+
+        if self.accel is not None:
+            hit = self.accel.closest_hit(ray, t_max=t_max)
+            
+            if hit is not None:
+                hit_min = hit
+        else:
+            for obj in self._bounded_obj:
+                hits = obj.hit(ray)
+
+                for hit in hits:
+                    if hit.t > EPSILON and hit.t < t_max:
+                        hit_min = hit
+                        t_max = hit.t
+        
+        return hit_min
+
+def raycasting(img, camera, scene):
     h = math.tan( (camera.fov/2) * math.pi/180.0 )
     w = (img.W/img.H) * h
 
@@ -66,15 +151,7 @@ def raycasting(img, camera, scene, accel):
             #print("x, y = ", xndc, " : ", yndc) 
             ray = Ray(camera.pos,  raydir)
             
-            #hit_min = None
-            #for obj in scene.objects:
-            #    hits = obj.hit(ray)
-            #    for hit in hits:
-            #        if hit_min is None or (hit.t > 1 and hit.t < hit_min.t):
-            #            hit_min = hit
-            
-            hit_min = accel.closest_hit(ray)
-            #_, hit_min = accel.closest_hit(ray)
+            hit_min = scene.closest_hit(ray)
 
             if hit_min is not None:
                 color_vec = phong(

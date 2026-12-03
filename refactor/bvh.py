@@ -1,9 +1,9 @@
-from geometry import BoundingBox, Hit, EPSILON
+from geometry import EPSILON
 
 class BVHPrimitive:
-    def __init__(self, primitive):
+    def __init__(self, primitive, bounds):
         self.primitive = primitive
-        self.bounds = primitive.world_bounds()
+        self.bounds = bounds
         self.centroid = primitive.centroid()
 
 class BVHNode:
@@ -30,63 +30,61 @@ class BVHNode:
         return self.left is None and self.right is None
 
 class BVH:
-    def __init__(self, objects, leaf_max=2):
-        self.leaf_max = leaf_max
-        self.primitives = [BVHPrimitive(obj) for obj in objects]
+    def __init__(self, objects, boxes, leaf_capacity=2):
+        self.leaf_capacity = leaf_capacity
+        self.primitives = [
+            BVHPrimitive(objects[i], boxes[i])
+            for i in range (0, len(objects))
+        ]
+        
         self.root = (
             self._build(0, len(self.primitives))
             if self.primitives else None
         )
 
-        self.n = 0
-        self.b = 0
-
-    def closest_hit(self, ray):
+    def closest_hit(self, ray, t_min=EPSILON, t_max=float("inf")):
         if self.root is None:
             return None
         
-        root_interval = self.root.bounds.intersect_fast(ray)
-        self.b += 1
-
+        root_interval = self.root.bounds.intersect_fast(ray, t_min, t_max)
         if root_interval is None:
             return None
 
-        stack = [(self.root, root_interval)]
+        stack = [(self.root, root_interval[0])]
         hit_min = None
 
         while stack:
-            node, interval = stack.pop()
+            node, t_near = stack.pop()
 
-            if hit_min is not None and interval[0] > hit_min.t:
+            if t_near > t_max:
                 continue
 
             if node.is_leaf():
                 for i in range(node.first, node.first + node.count):
-                    self.n += 1
                     hits = self.primitives[i].primitive.hit(ray)
 
                     for hit in hits:
-                        if hit.t > EPSILON and (hit_min is None or hit.t < hit_min.t):
+                        if t_min < hit.t < t_max:
+                            t_max = hit.t
                             hit_min = hit
 
                 continue
 
-            tmax = hit_min.t if hit_min is not None else float("inf")
-            left_int = node.left.bounds.intersect_fast(ray, t_max=tmax)
-            right_int = node.right.bounds.intersect_fast(ray, t_max=tmax)
-            self.b += 2
+            left_int = node.left.bounds.intersect_fast(ray, t_min, t_max)
+            right_int = node.right.bounds.intersect_fast(ray, t_min, t_max)
+            
             # O nó mais distante após o nó mais próximo.
             if left_int and right_int:
                 if left_int[0] < right_int[0]:
-                    stack.append((node.right, right_int))
-                    stack.append((node.left, left_int))
+                    stack.append((node.right, right_int[0]))
+                    stack.append((node.left, left_int[0]))
                 else:
-                    stack.append((node.left, left_int))
-                    stack.append((node.right, right_int))
+                    stack.append((node.left, left_int[0]))
+                    stack.append((node.right, right_int[0]))
             elif left_int:
-                stack.append((node.left, left_int))
+                stack.append((node.left, left_int[0]))
             elif right_int:
-                stack.append((node.right, right_int))
+                stack.append((node.right, right_int[0]))
         
         return hit_min
 
@@ -99,8 +97,7 @@ class BVH:
             key=lambda prim: prim.centroid[axis]
         )
 
-        mid = (first + end) // 2
-        return mid, axis
+        return (first + end) // 2
 
     def _build(self, first, end):
         bounds = self.primitives[first].bounds
@@ -111,10 +108,10 @@ class BVH:
         node = BVHNode(bounds)
         count = end - first
 
-        if count <= self.leaf_max:
+        if count <= self.leaf_capacity:
             node.make_leaf(first, count)
         else:
-            mid, _ = self._median_split(bounds, first, end)
+            mid = self._median_split(bounds, first, end)
             left  = self._build(first, mid)
             right = self._build(mid, end)
 

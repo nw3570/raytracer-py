@@ -17,28 +17,12 @@ def _clamp(value, low, high):
         return high
     return value
 
-
-def extract_primitives(scene):
-    """Separa os objetos da cena em primitivas delimitadas (com AABB) e infinitas (ex.: Plan)."""
-    bounded = []
-    unbounded = []
-
-    for obj in scene:
-        bbox = obj.world_bounds()
-        if bbox is None:
-            unbounded.append(obj)
-        else:
-            bounded.append((obj, bbox))
-
-    return bounded, unbounded
-
-
-def compute_scene_bbox(bounded_primitives, padding=1e-4):
+def compute_scene_bbox(boxes, padding=1e-4):
     """Calcula a BoundingBox global que envolve todas as primitivas delimitadas."""
-    if not bounded_primitives:
+    if not boxes:
         return BoundingBox(Vector3(-1.0, -1.0, -1.0), Vector3(1.0, 1.0, 1.0))
 
-    total = BoundingBox.union_all(bbox for _, bbox in bounded_primitives)
+    total = BoundingBox.union_all(boxes)
     return total.expanded(padding)
 
 
@@ -66,7 +50,8 @@ class UniformGrid:
 
     def __init__(
         self,
-        scene=None,
+        objects,
+        boxes,
         multiplier=4.0,
         max_resolution=128,
         resolution=None,
@@ -75,17 +60,15 @@ class UniformGrid:
         self.multiplier = multiplier
         self.max_resolution = max_resolution
         self.default_t_min = default_t_min
-        self.material = None
 
         self.bbox = BoundingBox(Vector3.zero(), Vector3.zero())
         self.resolution = (1, 1, 1)
         self.cell_size = Vector3(1.0, 1.0, 1.0)
         self.cells = [[]]
-        self.unbounded_objects = []
         self.num_primitives = 0
 
-        if scene is not None:
-            self.build(scene, resolution=resolution)
+        if objects:
+            self.build(objects, boxes, resolution=resolution)
 
     def _cell_index(self, ix, iy, iz):
         nx, ny, _ = self.resolution
@@ -98,13 +81,9 @@ class UniformGrid:
         iz = _clamp(int(math.floor((point.z - self.bbox.low.z) / self.cell_size.z)), 0, nz - 1)
         return ix, iy, iz
 
-    def build(self, scene, resolution=None):
-        """Constrói o grid uniforme a partir de uma lista de objetos da cena."""
-        bounded, unbounded = extract_primitives(scene)
-        self.unbounded_objects = unbounded
-        self.num_primitives = len(bounded)
-
-        self.bbox = compute_scene_bbox(bounded)
+    def build(self, objects, boxes, resolution=None):
+        self.num_primitives = len(objects)
+        self.bbox = compute_scene_bbox(boxes)
 
         if resolution is not None:
             self.resolution = (
@@ -128,7 +107,7 @@ class UniformGrid:
         self.cell_size = Vector3(extent_x / nx, extent_y / ny, extent_z / nz)
         self.cells = [[] for _ in range(nx * ny * nz)]
 
-        for prim_id, (prim, prim_bbox) in enumerate(bounded):
+        for prim_id, (prim, prim_bbox) in enumerate(zip(objects, boxes)):
             self._insert_primitive(prim_id, prim, prim_bbox)
 
     def _insert_primitive(self, prim_id, prim, prim_bbox):
@@ -145,30 +124,18 @@ class UniformGrid:
                 for ix in range(min_ix, max_ix + 1):
                     self.cells[ix + yz_offset].append(entry)
 
-    def intersect(self, ray, t_min=None, t_max=float("inf")):
+    def closest_hit(self, ray, t_min=None, t_max=float("inf")):
         if t_min is None:
             t_min = self.default_t_min
 
-        closest_t = t_max
-        closest_hit = None
-        closest_obj = None
-
-        # 1. Testa objetos infinitos (ex.: planos)
-        for obj in self.unbounded_objects:
-            for h in obj.hit(ray):
-                if t_min < h.t < closest_t:
-                    closest_t = h.t
-                    closest_hit = h
-                    closest_obj = obj
-
-        # 2. Se não há primitivas delimitadas, retorna o resultado dos objetos infinitos
+        # 1. Se não há primitivas delimitadas, retorna o resultado dos objetos infinitos
         if self.num_primitives == 0:
-            return closest_hit, closest_obj
+            return None
 
-        # 3. Testa interseção do raio com a BoundingBox global do grid
-        box_hit = self.bbox.intersect_fast(ray, t_min, closest_t)
+        # 2. Testa interseção do raio com a BoundingBox global do grid
+        box_hit = self.bbox.intersect_fast(ray, t_min, t_max)
         if box_hit is None:
-            return closest_hit, closest_obj
+            return None
 
         t_enter, _ = box_hit
         t_start = max(t_enter, t_min)
@@ -232,6 +199,8 @@ class UniformGrid:
             t_delta_z = float("inf")
             t_max_z = float("inf")
 
+        closest_t = t_max
+        closest_hit = None
         visited = set()
 
         # 4. Travessia voxel a voxel
@@ -246,7 +215,6 @@ class UniformGrid:
                     if t_min < h.t < closest_t:
                         closest_t = h.t
                         closest_hit = h
-                        closest_obj = getattr(prim, "mesh", prim)
 
             # Avança para o próximo voxel pela face de saída mais próxima.
             # Só interrompe quando closest_t <= t_saída_voxel, garantindo que
@@ -282,32 +250,4 @@ class UniformGrid:
                         break
                     t_max_z += t_delta_z
 
-        return closest_hit, closest_obj
-
-    def closest_hit(self, ray, t_min=None, t_max=float("inf")):
-        closest_hit, closest_obj = self.intersect(ray, t_min=t_min, t_max=t_max)
-        if closest_hit is None:
-            return None
-
-        mat = getattr(closest_obj, "material", None)
-        self.material = mat
-        closest_hit.material = mat
-        closest_hit.obj = closest_obj
         return closest_hit
-
-
-def create_uniform_grid(
-    scene,
-    multiplier=4.0,
-    max_resolution=128,
-    resolution=None,
-    t_min=EPSILON,
-):
-    """Função fábrica para criar e construir um UniformGrid a partir de uma cena."""
-    return UniformGrid(
-        scene=scene,
-        multiplier=multiplier,
-        max_resolution=max_resolution,
-        resolution=resolution,
-        default_t_min=t_min,
-    )

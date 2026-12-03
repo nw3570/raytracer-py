@@ -3,10 +3,6 @@ from wavefront import loader
 from render import Scene, Camera, Image, raycasting
 from geometry import Sphere, Plan, Triangle, TriangularMesh
 from shading import Material, Light
-from bvh import BVH
-from kd_tree import KDTree
-from octree import Octree
-from ugrid import UniformGrid
 import sys
 import time
 
@@ -28,8 +24,8 @@ camera = Camera(Vector3(0, 0, 2), 90.0)
 cena = Scene(background=[50, 50, 50, 255])
 
 neutral = Material(
-    albedo=Vector3(0.7, 0.7, 0.7),
-    ka=0.5, kd=0.7, ks=0.3, ns=32
+    albedo=Vector3(0.5, 0.5, 0.5),
+    ka=0.5, kd=0.8, ks=0.3, ns=32
 )
 
 ambiente = Material(
@@ -45,6 +41,9 @@ especular = Material(
     ka=0.0, kd=0.0, ks=1.0, ns=32
 )
 
+plano = Plan("chao", Vector3(0, -1, 0), Vector3(0, 1, 0), neutral)
+cena.add_object(plano)
+
 if len(sys.argv) > 1:
     v, vn, fv, fvn = loader(sys.argv[1])
 
@@ -52,37 +51,22 @@ if len(sys.argv) > 1:
     nfaces = len(fv)
 
     for i in range(0, nfaces):
-        cena.objects.append(Triangle(malha, fv[i], fvn[i]))
+        cena.add_object(Triangle(malha, fv[i], fvn[i]))
 else:
-    #cena.objects = [
-    #    Sphere("f1", Vector3(-10.0, 0.0, 0.0), 1.0, neutral),
-    #    Sphere("f2", Vector3(8.0, 5.0, -3.0), 0.8, neutral),
-    #    Sphere("f3", Vector3(0.0, -12.0, 4.0), 1.5, neutral),
-    #    Sphere("f4", Vector3(15.0, -8.0, 2.0), 0.7, neutral),
-    #    Sphere("f5", Vector3(-6.0, 10.0, -5.0), 1.2, neutral),
-    #    Sphere("f6", Vector3(3.0, 4.0, 14.0), 0.6, neutral),
-    #]
-
-    cena.objects = [
-        Sphere("c1", Vector3(0.0, 0.0, 0.0), 1.0, neutral),
-        Sphere("c2", Vector3(1.5, 0.2, 0.0), 0.8, neutral),
-        Sphere("c3", Vector3(-1.2, 0.5, 0.3), 0.7, neutral),
-        Sphere("c4", Vector3(0.3, 1.6, 0.2), 0.9, neutral),
-        Sphere("c5", Vector3(-0.5, -1.4, 0.0), 0.6, neutral),
-        Sphere("c6", Vector3(1.0, -1.2, 0.5), 0.5, neutral),
-    ]
+    esfera = Sphere("esfera", Vector3(0, 0, -3), 1.0, neutral)
+    cena.add_object(esfera)
 
 lampada = Light(position=Vector3(0, 1.0, 3.0), color=Vector3(1.0, 1.0, 1.0))
 cena.lights.append(lampada)
 
-bvh = BVH(cena.objects)
-#grid = UniformGrid(cena.objects)
-#oct = Octree(cena.objects)
+#cena.setup_ugrid()
+#cena.setup_octree()
+#cena.setup_kd()
+#cena.setup_bvh()
 
 start = time.perf_counter()
-raycasting(img, camera, cena, bvh)
+raycasting(img, camera, cena)
 end = time.perf_counter()
 
-#print(f"box tests: {bvh.b}, primitive tests: {bvh.n}")
-print(f"Tempo: {end - start} segundos")
 save_img("output.ppm", img)
+print(f"Tempo \"raycasting\": {end - start} segundos")

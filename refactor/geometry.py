@@ -45,7 +45,7 @@ class BoundingBox:
 
         return BoundingBox(low, high)
 
-    def intersect_fast(self, ray, t_min=0.0, t_max=float('inf')):
+    def intersect_fast(self, ray, t_min=EPSILON, t_max=float('inf')):
         o, inv = ray.origin, ray.invdir
         lo, hi = self.low, self.high
     
