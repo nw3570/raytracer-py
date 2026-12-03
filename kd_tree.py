@@ -14,13 +14,13 @@ class Node:
 
 class KDTree:
     def __init__(self, scene):
-        box = scene.objects[0].world_bounds()
-        for obj in scene.objects[1:]:
+        box = scene[0].world_bounds()
+        for obj in scene[1:]:
             box = box.union(obj.world_bounds())
 
         self.bmin = box.low
         self.bmax = box.high
-        self.root = self.build_tree(scene.objects)
+        self.root = self.build_tree(scene)
 
     def build_tree(self, scene, depth=0, k=3):
         # Caso base 1:
@@ -30,7 +30,7 @@ class KDTree:
         axis = depth % k # a divisao resulta em 0, 1 ou 2 (x, y, z)
         centroids = []
         for obj in scene:
-            centroids.append(obj.centroid()[axis])       
+            centroids.append(obj.centroid()[axis])
         centroids.sort()
         mid = len(centroids) // 2
         cut = (centroids[mid - 1] + centroids[mid]) / 2
@@ -78,34 +78,36 @@ class KDTree:
                 if t2 < t_out:
                     t_out = t2
                 if t_in > t_out:
-                    return False 
+                    return False
         return True
 
-    def _search_tree(self, node, ray, objects, seen):
+    def _search_tree(self, node, ray, best):
         if node.is_leaf():
             for obj in node.scene:
-                if id(obj) not in seen:
-                    seen.add(id(obj))
-                    objects.append(obj)
+                for hit in obj.hit(ray):
+                    if hit.t > 0 and (best[0] is None or hit.t < best[0].t):
+                        best[0] = hit
             return
 
         o = ray.origin[node.axis]
         d = ray.direction[node.axis]
         if o < node.cut:
             near, far = node.left, node.right
-            crossing_ray = d > 0
         else:
             near, far = node.right, node.left
-            crossing_ray = d < 0
 
-        self._search_tree(near, ray, objects, seen)
+        self._search_tree(near, ray, best)
+
+        if d == 0:
+            return
+
+        t = (node.cut - o) / d
         # Verifica se o raio cruza pro outro lado
-        if crossing_ray:
-            self._search_tree(far, ray, objects, seen)
+        if t >= 0 and (best[0] is None or t < best[0].t):
+            self._search_tree(far, ray, best)
 
-    def find_objects(self, ray):
-        objects = []
-        seen = set() # evita repetir objetos
+    def closest_hit(self, ray):
+        best = [None]
         if self._hit_box(ray, self.bmin, self.bmax):
-            self._search_tree(self.root, ray, objects, seen)  
-        return objects
+            self._search_tree(self.root, ray, best)
+        return best[0]
